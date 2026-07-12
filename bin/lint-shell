@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+ROOT_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd)
+CONFIG_FILE="$ROOT_DIR/config/lint-shell.json"
+QUIET=0
+USE_SHELLCHECK=1
+TARGETS=()
+
+# shellcheck source=../lib/checks.sh
+. "$ROOT_DIR/lib/checks.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: bin/lint-shell [options] [paths...]
+
+Run bash -n on shell files and shellcheck -S error when shellcheck is installed.
+
+Options:
+  -r, --root DIR       repository root (default: parent of bin/)
+  -c, --config FILE    config file (default: config/lint-shell.json)
+  -q, --quiet          print failures only
+      --no-shellcheck  skip shellcheck even when installed
+  -h, --help           show this help
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -r|--root)
+      [ "$#" -ge 2 ] || die "--root needs a value"
+      ROOT_DIR="$2"
+      shift 2
+      ;;
+    -c|--config)
+      [ "$#" -ge 2 ] || die "--config needs a value"
+      CONFIG_FILE="$2"
+      shift 2
+      ;;
+    -q|--quiet)
+      QUIET=1
+      shift
+      ;;
+    --no-shellcheck)
+      USE_SHELLCHECK=0
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        TARGETS+=("$1")
+        shift
+      done
+      ;;
+    -*)
+      die "unknown option: $1"
+      ;;
+    *)
+      TARGETS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+main() {
+  local status=0
+  local file
+  local -a files=()
+
+  if [ "${#TARGETS[@]}" -gt 0 ]; then
+    files=("${TARGETS[@]}")
+  else
+    mapfile -t files < <(collect_targets "$ROOT_DIR" "$CONFIG_FILE")
+  fi
+
+  if [ "${#files[@]}" -eq 0 ]; then
+    die "no shell files found"
+  fi
+
+  for file in "${files[@]}"; do
+    if ! is_shell_file "$file"; then
+      continue
+    fi
+    log "checking $file"
+    run_bash_syntax "$file" || status=1
+    if [ "$USE_SHELLCHECK" -eq 1 ]; then
+      run_shellcheck "$file" || status=1
+    fi
+  done
+
+  if [ "$status" -eq 0 ]; then
+    log "shell lint passed"
+  else
+    printf 'shell lint failed\n' >&2
+  fi
+  return "$status"
+}
+
+main "$@"
