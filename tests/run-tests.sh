@@ -35,7 +35,8 @@ check_fail() {
 
 GOOD_DIR="$TMP_DIR/good"
 BAD_DIR="$TMP_DIR/bad"
-mkdir -p "$GOOD_DIR/bin" "$BAD_DIR/bin"
+CONFIG_DIR="$TMP_DIR/config"
+mkdir -p "$GOOD_DIR/bin" "$BAD_DIR/bin" "$CONFIG_DIR/scripts"
 
 cat > "$GOOD_DIR/bin/good.sh" <<'SH'
 #!/usr/bin/env bash
@@ -50,8 +51,21 @@ if [ 1 -eq 1 ]; then
   printf 'oops\n'
 SH
 
+cat > "$CONFIG_DIR/scripts/one.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'configured\n'
+SH
+
+cat > "$CONFIG_DIR/lint-shell.json" <<'JSON'
+{
+  "version": 1,
+  "include": ["scripts"]
+}
+JSON
+
 check_pass "help exits zero" "$LINT" --help
 check_pass "good tree passes" "$LINT" --root "$GOOD_DIR" --no-shellcheck
+check_pass "config include passes" "$LINT" --root "$CONFIG_DIR" --config "$CONFIG_DIR/lint-shell.json" --no-shellcheck
 check_fail "bad tree fails" "$LINT" --root "$BAD_DIR" --no-shellcheck
 check_fail "unknown option fails" "$LINT" --bogus
 
